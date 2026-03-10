@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <title>Поле Чудес</title>
+    <style>
+        body {
+            background: #1c1c1c;
+            color: white;
+            text-align: center;
+            font-family: sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        .container { position: relative; width: 320px; margin: 20px auto; }
+        #wheel {
+            border-radius: 50%;
+            border: 8px solid #333;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+        .pointer {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 45px;
+            z-index: 10;
+            color: #FFD700;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        }
+        button {
+            margin-top: 30px;
+            padding: 15px 50px;
+            font-size: 20px;
+            border-radius: 30px;
+            border: none;
+            background: #FFD700;
+            color: #000;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(255, 215, 0, 0.3);
+            transition: 0.2s;
+        }
+        button:disabled { background: #555; color: #888; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <h1>🎡 Поле Чудес</h1>
+    <div class="container">
+        <div class="pointer">▼</div>
+        <canvas id="wheel" width="300" height="300"></canvas>
+    </div>
+    <button id="spinBtn">КРУТИТЬ!</button>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        const canvas = document.getElementById('wheel');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spinBtn');
+
+        const sectors = [
+            { label: "100", color: "#00FF00" },
+            { label: "200", color: "#FF00FF" },
+            { label: "ПРИЗ", color: "#000000" },
+            { label: "500", color: "#00FF00" },
+            { label: "0", color: "#FF00FF" },
+            { label: "+", color: "#000000" },
+            { label: "400", color: "#00FF00" },
+            { label: "1000", color: "#FF00FF" },
+            { label: "ОГУРЕЦ", color: "#000000" },
+            { label: "300", color: "#00FF00" },
+            { label: "ШАНС", color: "#FF00FF" },
+            { label: "БАНКРОТ", color: "#000000" }
+        ];
+
+        let currentAngle = 0;
+
+        // --- ФУНКЦИЯ ОТРИСОВКИ ---
+        function drawWheel() {
+            const arc = (2 * Math.PI) / sectors.length;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Смещение, чтобы центр 0-го сектора был под стрелкой
+            const startOffset = -Math.PI / 2 - (arc / 2);
+
+            sectors.forEach((s, i) => {
+                const angle = currentAngle + startOffset + (i * arc);
+
+                ctx.beginPath();
+                ctx.fillStyle = s.color;
+                ctx.moveTo(150, 150);
+                ctx.arc(150, 150, 145, angle, angle + arc);
+                ctx.lineTo(150, 150);
+                ctx.fill();
+                ctx.strokeStyle = "#ffffff44";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(150, 150);
+                ctx.rotate(angle + arc / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "white";
+                ctx.font = "bold 16px Arial";
+                ctx.fillText(s.label, 130, 6);
+                ctx.restore();
+            });
+        }
+
+        // --- 1. ПЕРВИЧНЫЙ ВЫЗОВ (Чтобы колесо появилось сразу) ---
+        drawWheel();
+
+        // --- 2. ОБРАБОТЧИК КНОПКИ ---
+        spinBtn.addEventListener('click', async () => {
+            spinBtn.disabled = true;
+            try {
+                const response = await fetch('/api/spin', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ user_id: tg.initDataUnsafe.user?.id || 0 })
+                });
+
+                const result = await response.json();
+                // Запускаем анимацию, передавая индекс из бэкенда
+                animate(result.win_index, result.value);
+            } catch (e) {
+                console.error(e);
+                alert("Ошибка связи с сервером");
+                spinBtn.disabled = false;
+            }
+        });
+
+        // --- 3. ФУНКЦИЯ АНИМАЦИИ ---
+        function animate(winIndex, winValue) {
+            const sectorArc = (2 * Math.PI) / sectors.length;
+            const duration = 5000;
+            const startAngle = currentAngle;
+            const extraRotations = 10 * Math.PI * 2;
+
+            // Расчет целевого угла, чтобы сектор winIndex оказался под стрелкой
+            const targetRotation = (sectors.length - winIndex) * sectorArc;
+            const finalAngle = startAngle + extraRotations + targetRotation - (currentAngle % (Math.PI * 2));
+
+            let start = null;
+            let lastSectorIndex = -1; // Переменная для отслеживания текущего сектора
+
+            function step(timestamp) {
+                if (!start) start = timestamp;
+                const progress = Math.min((timestamp - start) / duration, 1);
+
+                // Плавная остановка (Ease Out Quart)
+                const easeOut = 1 - Math.pow(1 - progress, 4);
+                currentAngle = startAngle + (easeOut * (finalAngle - startAngle));
+
+                drawWheel();
+
+                // --- ЛОГИКА ТРЕЩОТКИ (Haptic) ---
+                // Вычисляем, какой сектор сейчас под стрелкой (верхняя точка)
+                // Мы берем текущий угол, нормализуем его и смотрим смещение
+                const normalizedAngle = (currentAngle % (Math.PI * 2) + (Math.PI * 2)) % (Math.PI * 2);
+                const currentSectorIndex = Math.floor(
+                    ((Math.PI * 2 - normalizedAngle) / sectorArc) % sectors.length
+                );
+
+                // Если индекс изменился — бьем током!
+                if (currentSectorIndex !== lastSectorIndex) {
+                    if (tg.HapticFeedback) {
+                        // Используем 'light' или 'impact' для короткого щелчка
+                        tg.HapticFeedback.impactOccurred('light');
+                    }
+                    lastSectorIndex = currentSectorIndex;
+                }
+                // --------------------------------
+
+                if (progress < 1) {
+                    requestAnimationFrame(step);
+                } else {
+                    spinBtn.disabled = false;
+                    currentAngle = finalAngle % (Math.PI * 2);
+                    drawWheel();
+
+                    if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+
+                    // Задержка в 300мс, чтобы UI Telegram успел среагировать
+                    setTimeout(() => {
+                        tg.showPopup({
+                            title: '🎉 Результат',
+                            message: `Сектор: ${winValue}`,
+                            buttons: [{type: 'ok'}]
+                        });
+                    }, 300);
+                }
+            }
+            requestAnimationFrame(step);
+        }
+    </script>
+</body>
+</html>
