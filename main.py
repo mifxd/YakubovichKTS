@@ -57,7 +57,6 @@ async def on_cleanup(app: web.Application):
     await bot.stop_session()
     print("👋 Все системы остановлены.")
 
-
 def setup_app():
     app = web.Application()
     app.config = setup_config()
