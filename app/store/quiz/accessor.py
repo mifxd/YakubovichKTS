@@ -1,6 +1,6 @@
 from sqlalchemy import select, func, or_, and_
 from app.base.accessor import BaseAccessor
-from app.store.database.models import AdminModel, QuestionModel, GameModel, PlayerModel
+from app.store.database.models import AdminModel, QuestionModel, GameModel, PlayerModel, UserModel
 
 from app.core.game import engine
 from app.core.sectors_descriptions import descriptions, clear_effect_description
@@ -37,6 +37,17 @@ class QuizAccessor(BaseAccessor):
             query = select(AdminModel).where(AdminModel.id == id)
             result = await session.execute(query)
             return result.scalar_one_or_none()
+
+    async def check_and_register_user(self, user_id: int, username: str):
+        async with self.app.database.session() as session:
+            query = select(UserModel).where(UserModel.id == user_id)
+            result = await session.execute(query)
+            user = result.scalar_one_or_none()
+
+            if not user:
+                new_user = UserModel(id=user_id, user_name=username)
+                session.add(new_user)
+                await session.commit()
 
     async def get_all_players_in_room(self, game_id: int):
         async with self.app.database.session() as session:
@@ -89,7 +100,7 @@ class QuizAccessor(BaseAccessor):
                 game_id=game_id,
                 order_index=0
             )
-            await session.add(new_player)
+            session.add(new_player)
             await session.commit()
 
     async def is_player_in_room(self, user_id: int, game_id: int) -> PlayerModel:
@@ -118,10 +129,11 @@ class QuizAccessor(BaseAccessor):
 
     async def start_game(self, chat_id: int, user_id: int):
         room = await self.get_active_room(chat_id, user_id)
+
         if chat_id < 0:
             if room:
                 if room.status == "active":
-                    return "game already started"
+                    return {"status": "already_active"}
 
                 is_player = await self.is_player_in_room(user_id, room.id)
                 if not is_player:
@@ -132,19 +144,22 @@ class QuizAccessor(BaseAccessor):
                 else:
                     count = await self.count_players_in_room(game_id=room.id)
 
-                if count == 2:
-                    return "game is able to be started"
-
-                if count == 3:
+                if count >= 3:
                     game, question = await self.activate_game(game_id=room.id)
-                    return game, question
+                    return {
+                        "status": "started",
+                        "game": game,
+                        "question": question,
+                        "count": count
+                    }
+
+                return {"status": "waiting", "count": count}
 
             else:
                 await self.create_room(chat_id=chat_id, user_id=user_id)
-                return "game is created! players: 1/3"
+                return {"status": "created", "count": 1}
 
-        else:
-            pass
+        return {"status": "error", "message": "Игры пока проводятся только в группах!"}
 
     async def activate_game(self, game_id: int):
         async with self.app.database.session() as session:
