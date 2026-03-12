@@ -43,6 +43,7 @@ async def polling_task(app):
 
 async def on_startup(app: web.Application):
     await app.store.database.connect()
+    await app.store.states.connect()
     await bot.init_session()
 
     app['bot_polling'] = asyncio.create_task(polling_task(app))
@@ -54,6 +55,7 @@ async def on_cleanup(app: web.Application):
     await app['bot_polling']
 
     await app.store.database.disconnect()
+    await app.store.states.disconnect()
     await bot.stop_session()
     print("👋 Все системы остановлены.")
 

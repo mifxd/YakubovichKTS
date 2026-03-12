@@ -20,7 +20,7 @@ class PostgresAccessor(BaseAccessor):
 
         self.engine = create_async_engine(
             url=url,
-            echo=True,
+            echo=False,
             future=True
         )
         self.session = async_sessionmaker(

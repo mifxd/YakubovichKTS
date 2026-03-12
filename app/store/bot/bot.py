@@ -34,3 +34,7 @@ class TelegramClient:
         if parse_mode: payload["parse_mode"] = parse_mode
         if reply_markup: payload["reply_markup"] = reply_markup
         return await self.request("sendMessage", payload)
+
+    async def delete_message(self, chat_id: int, message_id: int):
+        payload = {"chat_id": chat_id, "message_id": message_id}
+        return await self.request("deleteMessage", payload)
