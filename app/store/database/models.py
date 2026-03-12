@@ -9,14 +9,14 @@ class UserModel(Base):
 
 class QuestionModel(Base):
     __tablename__ = "questions"
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     text = Column(String, unique=True, nullable=False)
     answer = Column(String, nullable=False)
 
 
 class GameModel(Base):
     __tablename__ = "games"
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
 
     chat_id = Column(BigInteger, nullable=False)
     host_id = Column(BigInteger, nullable=False)
@@ -34,7 +34,7 @@ class GameModel(Base):
 
 class PlayerModel(Base):
     __tablename__ = "players"
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(BigInteger, ForeignKey("users.id"), nullable=False)
     game_id = Column(Integer, ForeignKey("games.id"), nullable=False)
     order_index = Column(Integer, nullable=True)
