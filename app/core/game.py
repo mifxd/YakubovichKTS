@@ -1,10 +1,40 @@
 import random
 
+
 class YakubovichEngine:
     def __init__(self):
-        self.sectors = ["СТЕЛС", "100", "200", "500", "0", "ДОЛЖОК"
-                        "+", "400", "300", "БАНКРОТ", "НАЛОГ", "КОММУНИЗМ",
-                        "ИНВЕСТ", "СДВИГ"]
+        # Добавили новые числовые сектора для баланса
+        self.sectors = [
+            "500", "БАНКРОТ", "100", "СТЕЛС", "300", "ИНВЕСТ",
+            "200", "+", "400", "НАЛОГ", "150", "СДВИГ", "350", "КОММУНИЗМ",
+            "250", "ДОЛЖОК", "450", "0", "50", "550", "600"
+        ]
+
+        # Настраиваем веса (чем больше число, тем чаще выпадает сектор)
+        # Стандартный вес — 10. Опасные/козырные — 2-4.
+        self.weights = [
+            10,  # 500
+            2,  # БАНКРОТ (редко)
+            12,  # 100
+            5,  # СТЕЛС
+            10,  # 300
+            4,  # ИНВЕСТ (редко)
+            12,  # 200
+            6,  # + (Плюс)
+            10,  # 400
+            4,  # НАЛОГ (редко)
+            12,  # 150
+            5,  # СДВИГ
+            10,  # 350
+            3,  # КОММУНИЗМ (очень редко)
+            10,  # 250
+            3,  # ДОЛЖОК (очень редко)
+            8,  # 450
+            7,  # 0
+            15,  # 50 (очень часто)
+            6,  # 550
+            5  # 600
+        ]
 
     def shuffle_list(self, list_: list) -> list:
         shuffled = list(list_)
@@ -30,7 +60,9 @@ class YakubovichEngine:
         return ''.join(new_mask)
 
     def spin(self) -> dict:
-        win_index = random.randint(0, len(self.sectors) - 1)
+        indices = list(range(len(self.sectors)))
+        win_index = random.choices(indices, weights=self.weights, k=1)[0]
+
         return {
             "win_index": win_index,
             "value": self.sectors[win_index]

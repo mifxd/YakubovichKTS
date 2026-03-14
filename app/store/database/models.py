@@ -1,4 +1,4 @@
-from sqlalchemy import Column, BigInteger, Integer, String, ForeignKey
+from sqlalchemy import Column, BigInteger, Integer, String, ForeignKey, DateTime, func
 from app.store.database.sqlalchemy_base import Base
 
 class UserModel(Base):
@@ -9,14 +9,13 @@ class UserModel(Base):
 
 class QuestionModel(Base):
     __tablename__ = "questions"
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     text = Column(String, unique=True, nullable=False)
     answer = Column(String, nullable=False)
 
-
 class GameModel(Base):
     __tablename__ = "games"
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
 
     chat_id = Column(BigInteger, nullable=False)
     host_id = Column(BigInteger, nullable=False)
@@ -32,14 +31,17 @@ class GameModel(Base):
     status = Column(String, default="waiting", nullable=False, index=True)
     step_status = Column(String, default='spinning')
 
+    last_action_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
 class PlayerModel(Base):
     __tablename__ = "players"
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(BigInteger, ForeignKey("users.id"), nullable=False)
     game_id = Column(Integer, ForeignKey("games.id"), nullable=False)
     order_index = Column(Integer, nullable=True)
     score = Column(BigInteger, default=0, nullable=False)
     effect = Column(String, default="without")
+    missed_turns = Column(Integer, default=0, nullable=False)
 
 class AdminModel(Base):
     __tablename__ = "admins"
