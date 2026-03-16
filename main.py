@@ -7,7 +7,10 @@ from app.store.bot.handlers import handle_update
 from app.store import Store
 from app.base.config import setup_config
 
+from app.web.views import handle_miniapp_data
+
 import app.store.bot.keyboards as kb
+
 
 load_dotenv()
 
@@ -18,7 +21,6 @@ app_url = os.getenv("APP_URL", "http://localhost:8080")
 
 async def handle_index(request):
     return web.FileResponse("static/frontend/index.html")
-
 
 async def polling_task(app):
     offset = 0
@@ -56,16 +58,20 @@ async def timeout_checker_task(app):
 
             for update in updates:
                 if update.get("is_finished"):
-                    keyboard = kb.group_mini_app_inline_button(app_url)
+                    keyboard = kb.group_mini_app_inline_button(update["chat_id"])
                 else:
                     keyboard = kb.game_controls(update["current_mask"])
 
-                await bot.send_message(
+                await app.store.states.delete_last_message(update["chat_id"], bot)
+                sent_msg = await bot.send_message(
                     chat_id=update["chat_id"],
                     text=update["message"],
                     reply_markup=keyboard,
                     parse_mode="HTML"
                 )
+                if not update.get("is_finished"):
+                    await app.store.states.save_last_message(update["chat_id"], sent_msg["result"]["message_id"])
+
         except Exception as e:
             print(f"💥 Ошибка в timeout_checker: {e}")
 
@@ -77,7 +83,7 @@ async def on_startup(app: web.Application):
     await bot.init_session()
 
     app['bot_polling'] = asyncio.create_task(polling_task(app))
-    app['timeout_checker'] = asyncio.create_task(timeout_checker_task(app.store))
+    app['timeout_checker'] = asyncio.create_task(timeout_checker_task(app))
     print("🚀 База подключена. Сервер и бот запущены.")
 
 
@@ -100,6 +106,7 @@ def setup_app():
     app.on_cleanup.append(on_cleanup)
 
     app.router.add_get("/", handle_index)
+    app.router.add_get("/api/miniapp_data", handle_miniapp_data)
     app.router.add_static('/static/', path='static', name='static')
 
     return app

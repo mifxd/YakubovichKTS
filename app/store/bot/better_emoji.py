@@ -42,7 +42,8 @@ emoji = {
     "correct": '<tg-emoji emoji-id="5427009714745517609">✅</tg-emoji>',
     "wrong": '<tg-emoji emoji-id="5465665476971471368">❌</tg-emoji>',
     "star": '<tg-emoji emoji-id="5435957248314579621">⭐️</tg-emoji>',
-    "cup": '<tg-emoji emoji-id="5409008750893734809">🏆</tg-emoji>'
+    "cup": '<tg-emoji emoji-id="5409008750893734809">🏆</tg-emoji>',
+    "load": '<tg-emoji emoji-id="5873204392429096339">⌨️</tg-emoji>',
 }
 
 emoji_ids = {

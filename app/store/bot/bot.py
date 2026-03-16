@@ -35,6 +35,24 @@ class TelegramClient:
         if reply_markup: payload["reply_markup"] = reply_markup
         return await self.request("sendMessage", payload)
 
+    async def edit_message_text(
+            self,
+            chat_id: int,
+            message_id: int,
+            text: str,
+            parse_mode: str | None = None,
+            reply_markup: dict | None = None
+    ):
+        payload = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text
+        }
+        if parse_mode: payload["parse_mode"] = parse_mode
+        if reply_markup: payload["reply_markup"] = reply_markup
+
+        return await self.request("editMessageText", payload)
+
     async def send_document(
             self,
             chat_id: int,
@@ -63,6 +81,13 @@ class TelegramClient:
         url = f"{self.base_url}/sendDocument"
         async with self.session.post(url, data=data) as resp:
             return await resp.json()
+
+    async def send_chat_action(self, chat_id: int, action: str):
+        payload = {
+            "chat_id": chat_id,
+            "action": action
+        }
+        return await self.request("sendChatAction", payload)
 
     async def delete_message(self, chat_id: int, message_id: int):
         payload = {"chat_id": chat_id, "message_id": message_id}

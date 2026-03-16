@@ -1,4 +1,7 @@
 import io
+import os
+import asyncio
+import random
 
 from static import msgs
 from static.certificate import generate_certificate
@@ -6,6 +9,9 @@ import app.store.bot.keyboards as kb
 
 from app.store.bot.better_emoji import letters, emoji
 from app.store.bot.error_messages import error_msgs
+
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE_PATH = os.path.join(CURRENT_DIR, 'certificate.jpg')
 
 def return_better_letters(mask):
     return ''.join(letters.get(char, char) for char in mask)
@@ -16,6 +22,7 @@ def return_entire_mask(mask):
 async def return_error_msg(chat_id, user_name, res, bot):
     template_func = error_msgs.get(res.get("error"))
     payload = {
+        "emoji": emoji["warning"],
         "name": user_name,
         "mask": return_entire_mask(res['current_mask']),
         "current": res.get('current_player')
@@ -27,16 +34,17 @@ async def send_user_certificate(chat_id, user_name, bot):
     img = generate_certificate(user_name)
 
     bio = io.BytesIO()
-    bio.name = 'certificate.png'
-
     img.save(bio, 'PNG')
     bio.seek(0)
+
+    bio.name = "certificate.png"
 
     return await bot.send_document(
         chat_id=chat_id,
         document=bio,
         caption=f"{emoji['star']} <b>Почётную грамоту победителю — в студию!</b>",
-        parse_mode="HTML"
+        parse_mode="HTML",
+        reply_markup=kb.group_mini_app_inline_button(chat_id)
     )
 
 async def handle_update(data: dict, bot, app_url: str, app):
@@ -98,8 +106,16 @@ async def route_text_messages(message, bot, app, app_url):
     if any(text.startswith(p) for p in ["🛡", "🗑", "📚 ID:", "❓ Удалить"]):
         return await handle_admin_text_logic(message, bot, app, text)
 
-    if len(text) == 1 or text.isdigit():
-        return await handle_game_text_logic(message, bot, app, text)
+    chat_id = message["chat"]["id"]
+    user_id = message["from"]["id"]
+    room = await app.store.quiz.get_active_room(chat_id, user_id)
+
+    if room and room.status == "active":
+        if room.step_status == "guessing_word":
+            return await handle_game_text_logic(message, bot, app, text)
+
+        if len(text) == 1 or text.isdigit():
+            return await handle_game_text_logic(message, bot, app, text)
 
 
 async def handle_start_command(message, bot, app, app_url):
@@ -116,7 +132,7 @@ async def handle_start_command(message, bot, app, app_url):
         return await bot.send_message(
             chat_id=chat_id,
             text=msgs.chat_sharing["to_chat"],
-            reply_markup=kb.group_mini_app_inline_button(app_url),
+            reply_markup=kb.group_mini_app_inline_button(chat_id),
             parse_mode="HTML"
         )
 
@@ -144,33 +160,53 @@ async def handle_game_text_logic(message, bot, app, text):
         res = await app.store.quiz.choose_the_letter(user_id, room.id, int(text))
         return await process_game_result(chat_id, res, bot, user_name, user_id, app, step="choose")
 
+    if room.step_status == "guessing_word":
+        await app.store.states.delete_last_message(chat_id, bot)
+        res = await app.store.quiz.guess_the_word(user_id, room.id, text)
+        return await process_game_result(chat_id, res, bot, user_name, user_id, app, step="word")
+
 async def process_game_result(chat_id, res, bot, user_name, user_id, app, step):
     if "error" in res:
-        return await return_error_msg(chat_id, user_name, res, bot)
-
-    score_info = f"\n💰 Ваш счет: <b>{res.get('score', 0)}</b>"
-    mask_text = return_entire_mask(res['new_mask'])
-
-    if res.get("winner"):
-        msg = f"{emoji["cup"]} <b>ПОБЕДА!</b> <a href='tg://user?id={user_id}'>{user_name}</a> угадал слово!\n{mask_text}{score_info}"
-        await bot.send_message(chat_id, msg, parse_mode="HTML")
-        return await send_user_certificate(chat_id, user_name, bot)
-
-    if step == "choose":
-        header = f"{emoji['start']} Открыть букву по номеру!"
+        sent_msg = await return_error_msg(chat_id, user_name, res, bot)
     else:
-        header = f"{emoji['correct']} Есть такая буква!" if res["success"] else f"{emoji['wrong']} Буквы нет."
+        score = res.get('score', 0)
+        score_info = f"\n💰 Ваш счет: <b>{score}</b>"
+        mask_text = return_entire_mask(res['new_mask'])
 
-    if res["success"]:
-        msg = f"{header}\n{mask_text}{score_info}\n\n🌟 Ход остается у <b>{res['next_player_name']}</b>!"
-    else:
-        msg = f"{header} {score_info}\n\n⏭ Ход переходит к <b>{res['next_player_name']}</b>"
+        if res.get("winner"):
+            msg = f"{emoji["cup"]} <b>ПОБЕДА!</b> <a href='tg://user?id={user_id}'>{user_name}</a> угадал слово!\n{mask_text}{score_info}"
+            await bot.send_message(chat_id, msg, parse_mode="HTML")
+            await bot.send_chat_action(chat_id, "upload_document")
+            return await send_user_certificate(chat_id, user_name, bot)
 
-    sent_msg = await bot.send_message(
-        chat_id, msg,
-        reply_markup=kb.game_controls(res["new_mask"]),
-        parse_mode="HTML"
-    )
+        if step == "word" and not res["success"]:
+            if res.get("game_over"):
+                msg = (f"{emoji['wrong']} Неверно! Слово <i>'{res['guess']}'</i> не подходит. "
+                       f"<b>{user_name}</b> покидает игру.\n\n"
+                       f"⚠️ Участников не осталось, партия завершена.")
+                return await bot.send_message(chat_id, msg, parse_mode="HTML", reply_markup=kb.group_mini_app_inline_button(chat_id))
+            else:
+                msg = (f"{emoji['wrong']} Слово <b>'{res['guess']}'</b> не подходит!\n"
+                       f"<b>{res['exited_user_name']}</b> выбывает из игры! 🚪\n\n"
+                       f"🌟 Ход переходит к <b>{res['current_player']}</b>.\n"
+                       f"Слово: {mask_text}")
+        else:
+            if step == "choose":
+                header = f"{emoji['star']} Открыть букву по номеру!"
+            else:
+                header = f"{emoji['correct']} Есть такая буква!" if res["success"] else f"{emoji['wrong']} Буквы нет."
+
+            if res["success"]:
+                msg = f"{header}\n{mask_text}{score_info}\n\n🌟 Ход остается у <b>{res['next_player_name']}</b>!"
+            else:
+                msg = f"{header} {score_info}\n\n⏭ Ход переходит к <b>{res['next_player_name']}</b>"
+
+        keyboard_mask = res.get('current_mask') or res.get('new_mask')
+        sent_msg = await bot.send_message(
+            chat_id, msg,
+            reply_markup=kb.game_controls(keyboard_mask),
+            parse_mode="HTML"
+        )
 
     if sent_msg.get("ok"):
         await app.store.states.save_last_message(chat_id, sent_msg["result"]["message_id"])
@@ -282,7 +318,7 @@ async def handle_chat_shared(message, bot, app_url):
     await bot.send_message(
         chat_id=target_id,
         text=msgs.chat_sharing["to_chat"],
-        reply_markup=kb.group_mini_app_inline_button(app_url),
+        reply_markup=kb.group_mini_app_inline_button(chat_id),
         parse_mode="HTML"
     )
     return await bot.send_message(
@@ -354,10 +390,10 @@ async def handle_callback(callback, bot, app):
                 game, question = await app.store.quiz.activate_game(room.id)
 
                 first_player = await app.store.quiz.get_player_info_by_index(game_id=game.id, index=0)
-                await bot.send_message(chat_id,
-                                       f"🚀 Хозяин запустил игру! Первый ход у <b>{first_player["name"]}</b>!\n\n❓ Вопрос: {question.text}\n\n{return_entire_mask(game.current_mask)}",
+                sent_msg = await bot.send_message(chat_id,
+                                       f"{emoji['rocket']} Хозяин запустил игру! Первый ход у <b>{first_player["name"]}</b>!\n\n❓ Вопрос: {question.text}\n\n{return_entire_mask(game.current_mask)}",
                                        reply_markup=kb.game_controls(game.current_mask), parse_mode="HTML")
-
+                await app.store.states.save_last_message(chat_id, sent_msg["result"]["message_id"])
         else:
             await bot.send_message(chat_id, f"<b>{user_name}</b>, этой кнопкой может пользоваться только инициатор игры.\nУчастников: {count}/3",
                                    reply_markup=kb.lobby_keyboard(current_count=count), parse_mode="HTML")
@@ -379,15 +415,28 @@ async def handle_callback(callback, bot, app):
             msg = f"🎡 Сектор: <b>{res['value']}</b>\n{res['description']}{score_info}\n\nВопрос: {(await app.store.quiz.get_question_by_question_id(room.question_id)).text}\n\n{return_entire_mask(room.current_mask)}"
             current_kb = kb.game_controls(room.current_mask)
 
+            sent_msg = await bot.send_message(chat_id, f"{emoji['load']}", parse_mode="HTML")
+            await bot.send_chat_action(chat_id, "typing")
+
+            loader_id = sent_msg["result"]["message_id"]
+            await app.store.states.save_last_message(chat_id, loader_id)
+
+            await asyncio.sleep(random.randint(1, 3))
+
             if res["can_guess"]:
-                sent_msg = await bot.send_message(chat_id, f"{msg}\n\n⌨️ <b>{user_name}</b>, пишите букву!",
-                                                  parse_mode="HTML", reply_markup=current_kb)
+                final_text = f"{msg}\n\n⌨️ <b>{user_name}</b>, пишите букву!"
             else:
                 next_name = res.get('next_player_name', 'Следующий игрок')
-                sent_msg = await bot.send_message(chat_id, f"{msg}\n\n⏭ Ход переходит к <b>{next_name}</b>",
-                                                  parse_mode="HTML", reply_markup=current_kb)
+                final_text = f"{msg}\n\n⏭ Ход переходит к <b>{next_name}</b>"
 
-            await app.store.states.save_last_message(chat_id, sent_msg["result"]["message_id"])
+            res_edit = await bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=loader_id,
+                text=final_text,
+                parse_mode="HTML",
+                reply_markup=current_kb
+            )
+
         return
 
     if data == "play_in_chat":
@@ -412,8 +461,29 @@ async def handle_callback(callback, bot, app):
             q = result["question"]
 
             first_player = await app.store.quiz.get_player_info_by_index(game_id=game.id, index=0)
-            await bot.send_message(chat_id,
+            sent_msg = await bot.send_message(chat_id,
                                    f"🚀 Все в сборе!\n\n❓ Вопрос: {q.text}\n\n{return_entire_mask(game.current_mask)}\n\n"
                                    f"🌟 Первый ход у <b>{first_player['name']}</b>!",
                                    reply_markup=kb.game_controls(game.current_mask),
                                    parse_mode="HTML")
+            await app.store.states.save_last_message(chat_id, sent_msg["result"]["message_id"])
+
+    if data == "guess_entire_word":
+        await app.store.states.delete_last_message(chat_id, bot)
+
+        room = await app.store.quiz.get_active_room(chat_id, user_id)
+        if room and room.status == 'active':
+            res = await app.store.quiz.decision_to_guess_word(user_id, room.id)
+
+            if "error" in res:
+                sent_msg = await return_error_msg(chat_id, user_name, res, bot)
+            else:
+                sent_msg = await bot.send_message(
+                    chat_id=chat_id,
+                    text=f"🎯 <b>{user_name}</b>, вы выбрали риск! Введите слово целиком.\n\n"
+                         f"⚠️ <i>Ошибка приведет к выбыванию из игры!</i>",
+                    parse_mode="HTML"
+                )
+
+            await app.store.states.save_last_message(chat_id, sent_msg["result"]["message_id"])
+            return

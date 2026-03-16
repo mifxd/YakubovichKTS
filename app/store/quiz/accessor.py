@@ -1,4 +1,4 @@
-from sqlalchemy import select, func, or_, and_, delete
+from sqlalchemy import select, func, or_, and_, delete, column
 from app.base.accessor import BaseAccessor
 from app.store.database.models import AdminModel, QuestionModel, GameModel, PlayerModel, UserModel
 
@@ -145,6 +145,47 @@ class PlayerAccessor:
         result = await session.execute(query)
         return result.scalar_one_or_none()
 
+    @with_session
+    async def get_chat_statistics(self, chat_id: int, session=None):
+        chat_id_str = str(chat_id)
+        alt_id = int(chat_id_str.replace("-100", "-")) if chat_id_str.startswith("-100") else int(
+            chat_id_str.replace("-", "-100"))
+        ids_to_check = [int(chat_id), alt_id]
+
+        games_count_query = select(func.count(GameModel.id)).where(
+            GameModel.chat_id.in_(ids_to_check),
+            GameModel.status == "finished"
+        )
+        games_res = await session.execute(games_count_query)
+        total_games = games_res.scalar() or 0
+
+        group_top_query = (
+            select(UserModel.user_name, func.count(GameModel.id).label("wins"))
+            .join(UserModel, UserModel.id == GameModel.winner_id)
+            .where(GameModel.chat_id.in_(ids_to_check))
+            .group_by(UserModel.id, UserModel.user_name)
+            .order_by(column("wins").desc())
+            .limit(3)
+        )
+        group_res = await session.execute(group_top_query)
+        group_players = group_res.all()
+
+        global_top_query = (
+            select(UserModel.user_name, UserModel.score)
+            .where(UserModel.score > 0)
+            .order_by(UserModel.score.desc())
+            .limit(3)
+        )
+        global_res = await session.execute(global_top_query)
+        global_players = global_res.all()
+
+        return {
+            "type": "group",
+            "total_games": total_games,
+            "group_top": [{"name": p.user_name, "wins": p.wins} for p in group_players],
+            "global_top": [{"name": p.user_name, "score": p.score} for p in global_players]
+        }
+
 class GameAccessor:
     @with_session
     async def create_room(self, chat_id, user_id, session=None) -> GameModel:
@@ -263,6 +304,8 @@ class GameAccessor:
         game.current_mask = engine.setup_word_mask(question.answer)
         game.current_player_index = 0
 
+        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
         await session.commit()
         return game, question
 
@@ -284,7 +327,8 @@ class GameAccessor:
 
     @with_session
     async def handle_timeouts(self, session=None):
-        timeout_limit = datetime.now(timezone.utc) - timedelta(seconds=60)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        timeout_limit = now - timedelta(seconds=60)
 
         query = select(GameModel).where(
             GameModel.status == "active",
@@ -305,19 +349,21 @@ class GameAccessor:
             player_row = p_res.first()
 
             action_note = ""
+            current_mask = game.current_mask
 
             if player_row:
                 player, user = player_row.PlayerModel, player_row.UserModel
                 player.missed_turns += 1
 
                 if player.missed_turns >= 2:
+                    game.question_id = None
                     await session.execute(delete(PlayerModel).where(PlayerModel.id == player.id))
                     await session.flush()
-                    action_note = f"🚫 <b>{user.user_name}</b> удален из игры за инактиватив (2 пропуска)!"
+                    action_note = f"🚫 <b>{user.user_name}</b> удален из игры за инактив!"
                 else:
-                    action_note = f"⏰ <b>{user.user_name}</b> пропустил ход (предупреждение 1/2)."
+                    action_note = f"⏰ <b>{user.user_name}</b> пропустил ход (1/2)."
             else:
-                action_note = "⏰ Игрок не найден, пропускаем ход."
+                action_note = "⏰ Игрок не найден, ход передается следующему."
 
             remaining_players_count = await self.count_players_in_room(game.id, session=session)
 
@@ -329,15 +375,15 @@ class GameAccessor:
                 results.append({
                     "error": "timeout",
                     "chat_id": game.chat_id,
-                    "message": f"{action_note}\n\n⚠️ В игре осталось слишком мало участников. Партия завершена.",
-                    "current_mask": game.current_mask,
+                    "message": f"{action_note}\n\n⚠️ Игра завершена: мало участников.",
+                    "current_mask": current_mask,
                     "is_finished": True
                 })
                 continue
 
             new_index = await self.get_next_index(game.id, game.current_player_index, session=session)
             game.current_player_index = new_index
-            game.last_action_at = datetime.now(timezone.utc)
+            game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
             game.step_status = "spinning"
 
             next_p = await self.get_player_info_by_index(game.id, new_index, session=session)
@@ -345,8 +391,8 @@ class GameAccessor:
             results.append({
                 "error": "timeout",
                 "chat_id": game.chat_id,
-                "message": f"{action_note}\n\n🌟 Ход переходит к <b>{next_p['name']}</b>. Крутите барабан!",
-                "current_mask": game.current_mask,
+                "message": f"{action_note}\n\n🌟 Ход переходит к <b>{next_p['name']}</b>.",
+                "current_mask": current_mask,
                 "is_finished": False
             })
 
@@ -363,16 +409,17 @@ class GameAccessor:
         player = row.PlayerModel
         user = row.UserModel
 
-        game.last_action_at = datetime.now(timezone.utc)
+        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
         player.missed_turns = 0
 
         next_player = {"id": user.id, "name": user.user_name}
 
         if player.user_id != user_id:
-            return {"error": "not_your_try", "current_player": player.user_id}
+            return {"error": "not_your_turn" if game.step_status == "spinning" else "not_your_try",
+            "current_player": user.user_name, "current_mask": game.current_mask}
 
         if game.step_status != "spinning":
-            return {"error": "already_spun_guess_now"}
+            return {"error": "already_spun_guess_now", "current_player": user.user_name, "current_mask": game.current_mask}
 
         sector = engine.spin()
         game.current_sector = sector["win_index"]
@@ -436,20 +483,20 @@ class GameAccessor:
         player = row.PlayerModel
         user = row.UserModel
 
-        game.last_action_at = datetime.now(timezone.utc)
+        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
         player.missed_turns = 0
 
         if not letter or len(letter.strip()) != 1:
-            return {"error": "invalid_letter_format", "current_mask": game.current_mask}
+            return {"error": "invalid_letter_format", "current_player": user.user_name, "current_mask": game.current_mask}
 
         if player.user_id != user_id:
-            return {"error": "not_your_try", "current_player": player.user_id, "current_mask": game.current_mask}
+            return {"error": "not_your_try", "current_player": user.user_name, "current_mask": game.current_mask}
 
         if game.step_status != "guessing":
-            return {"error": "spin_the_wheel_first", "current_mask": game.current_mask}
+            return {"error": "spin_the_wheel_first", "current_player": user.user_name, "current_mask": game.current_mask}
 
         if letter.upper() in game.used_letters:
-            return {"error": "letter_already_used", "current_mask": game.current_mask}
+            return {"error": "letter_already_used", "current_player": user.user_name, "current_mask": game.current_mask}
 
         question = await self.get_question_by_question_id(question_id=game.question_id, session=session)
         word = question.answer
@@ -510,11 +557,13 @@ class GameAccessor:
         player = row.PlayerModel
         user = row.UserModel
 
-        game.last_action_at = datetime.now(timezone.utc)
+        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
         player.missed_turns = 0
 
+        letter_index = letter_index - 1
+
         if game.step_status != "choosing_letter":
-            return {"error": "get_plus_sector_first"}
+            return {"error": "get_plus_sector_first", "current_player": user.user_name, "current_mask": game.current_mask}
 
         if player.user_id != user_id:
             curr_p = await self.get_player_info_by_index(game_id=game.id, index=game.current_player_index,
@@ -526,10 +575,10 @@ class GameAccessor:
         mask = game.current_mask
 
         if letter_index > len(word) - 1:
-            return {"error": "max_index_error", "current_player": player.user_id, "current_mask": game.current_mask}
+            return {"error": "max_index_error", "current_player": user.user_name, "current_mask": game.current_mask}
 
         if mask[letter_index] != '*':
-            return {"error": "letter_is_already_opened", "current_player": player.user_id,
+            return {"error": "letter_is_already_opened", "current_player": user.user_name,
                     "current_mask": game.current_mask}
 
         game.current_mask = engine.update_mask_by_index(word, letter_index, mask)
@@ -554,6 +603,108 @@ class GameAccessor:
             "next_player_id": user.id,
             "next_player_name": user.user_name
         }
+
+    @with_session
+    async def decision_to_guess_word(self, user_id: int, game_id: int, session=None):
+        row = await self.get_game_context(game_id=game_id, session=session)
+        if not row:
+            return {"error": "game_not_found"}
+
+        game = row.GameModel
+        player = row.PlayerModel
+        user = row.UserModel
+
+        current_status = game.step_status
+
+        if player.user_id != user_id:
+            return {"error": "not_your_turn" if current_status == "spinning" else "not_your_try",
+                    "current_player": user.user_name,
+                    "current_mask": game.current_mask}
+
+        game.step_status = "guessing_word"
+        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
+        await session.commit()
+        return {"success": True}
+
+    @with_session
+    async def guess_the_word(self, user_id: int, game_id: int, word, session=None):
+        row = await self.get_game_context(game_id=game_id, session=session)
+        if not row:
+            return {"error": "game_not_found"}
+
+        game = row.GameModel
+        player = row.PlayerModel
+        user = row.UserModel
+
+        if player.user_id != user_id:
+            return {"error": "not_your_word",
+                    "current_player": user.user_name,
+                    "current_mask": game.current_mask}
+
+        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        player.missed_turns = 0
+
+        question = await self.get_question_by_question_id(question_id=game.question_id, session=session)
+        target_word = question.answer.upper()
+        guess = word.strip().upper()
+
+        if guess == target_word:
+            game.winner_id = user_id
+            game.status = "finished"
+            game.current_mask = target_word
+            game.question_id = None
+
+            player.score += 500
+            user.score += player.score
+
+            await session.execute(delete(PlayerModel).where(PlayerModel.game_id == game_id))
+            await session.commit()
+
+            return {
+                "success": True,
+                "new_mask": game.current_mask,
+                "winner": user_id,
+                "score": player.score
+            }
+        else:
+            await session.execute(delete(PlayerModel).where(
+                PlayerModel.game_id == game_id,
+                PlayerModel.user_id == user_id
+            ))
+            await session.flush()
+
+            remaining = await self.count_players_in_room(game_id, session=session)
+
+            if remaining < 2:
+                game.status = "finished"
+                game.question_id = None
+                await session.execute(delete(PlayerModel).where(PlayerModel.game_id == game_id))
+                await session.commit()
+                return {
+                    "success": False,
+                    "new_mask": game.current_mask,
+                    "game_over": True,
+                    "guess": guess,
+                    "score": player.score
+                }
+
+            new_index = await self.get_next_index(game_id=game_id, current_index=game.current_player_index,
+                                                  session=session)
+            game.current_player_index = new_index
+            game.step_status = "spinning"
+
+            next_player = await self.get_player_info_by_index(game_id=game_id, index=new_index, session=session)
+
+            await session.commit()
+            return {
+                "success": False,
+                "game_over": False,
+                "guess": guess,
+                "exited_user_name": user.user_name,
+                "current_player": next_player["name"],
+                "current_mask": game.current_mask
+            }
 
 class QuizAccessor(BaseAccessor, AdminAccessor, QuestionAccessor, PlayerAccessor, GameAccessor):
     def __init__(self, *args, **kwargs):

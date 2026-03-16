@@ -1,5 +1,6 @@
 from app.store.bot.better_emoji import emoji_ids
 
+
 def build_reply_keyboard(buttons: list, resize: bool = True):
     return {
         "keyboard": buttons,
@@ -9,7 +10,7 @@ def build_reply_keyboard(buttons: list, resize: bool = True):
 
 def start_keyboard(app_url, admin):
     buttons = [
-        [{"text": "Играть в MiniApp 🎡", "web_app": {"url": app_url}, "style": "primary"}],
+        [{"text": "📚 О боте", "web_app": {"url": app_url}, "style": "primary"}],
         [
             {
             "text": "Добавить Якубовича в чат 🎩",
@@ -19,8 +20,7 @@ def start_keyboard(app_url, admin):
                     "bot_is_member": True
                 }
              }
-        ],
-        [{"text": "Рейтинг 🏆"}]
+        ]
     ]
     if admin:
         buttons.insert(1, [{"text": "⭐️ Админ-панель", "style": "success"}])
@@ -85,20 +85,23 @@ def actions_with_question_keyboard(question_id):
     keyboard = build_reply_keyboard(buttons, resize=True)
     return keyboard
 
-def group_mini_app_inline_button(app_url):
+def group_mini_app_inline_button(chat_id):
+    link = f"https://t.me/PoleChudesKTS_Bot/YakubovichApp?startapp={chat_id}"
     return {
         "inline_keyboard": [
             [
                 {
-                    "text": "Играть 🎡",
-                    "url": "https://t.me/PoleChudesKTS_Bot/YakubovichApp",
-                    "style": "primary"
+                    "text": "Статистика",
+                    "url": link,
+                    "style": "primary",
+                    "icon_custom_emoji_id": str(emoji_ids['cup'])
                 }
             ],
             [
                 {
-                    "text": "Играть в чате",
-                    "callback_data": "play_in_chat"
+                    "text": "Начать игру!",
+                    "callback_data": "play_in_chat",
+                    "icon_custom_emoji_id": str(emoji_ids['play'])
                 }
             ]
         ]
@@ -122,11 +125,7 @@ def lobby_keyboard(current_count: int):
 def game_controls(current_mask):
     keyboard = [
         [
-            {"text": "Завершить", "callback_data": "stop_game",
-             "icon_custom_emoji_id": str(emoji_ids['stop'])}
-        ],
-        [
-            {"text": "Я знаю слово!", "callback_data": "guess_word",
+            {"text": "Я знаю слово!", "callback_data": "guess_entire_word",
              "icon_custom_emoji_id": str(emoji_ids['question'])}
         ],
         [
