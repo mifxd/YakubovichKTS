@@ -304,7 +304,7 @@ class GameAccessor:
         game.current_mask = engine.setup_word_mask(question.answer)
         game.current_player_index = 0
 
-        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        game.last_action_at = datetime.now()
 
         await session.commit()
         return game, question
@@ -327,7 +327,7 @@ class GameAccessor:
 
     @with_session
     async def handle_timeouts(self, session=None):
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now()
         timeout_limit = now - timedelta(seconds=60)
 
         query = select(GameModel).where(
@@ -339,60 +339,60 @@ class GameAccessor:
 
         results = []
         for game in expired_games:
+            current_idx = game.current_player_index
+
             player_query = select(PlayerModel, UserModel).join(
                 UserModel, UserModel.id == PlayerModel.user_id
             ).where(
                 PlayerModel.game_id == game.id,
-                PlayerModel.order_index == game.current_player_index
+                PlayerModel.order_index == current_idx
             )
             p_res = await session.execute(player_query)
             player_row = p_res.first()
 
             action_note = ""
-            current_mask = game.current_mask
 
             if player_row:
                 player, user = player_row.PlayerModel, player_row.UserModel
                 player.missed_turns += 1
 
                 if player.missed_turns >= 2:
-                    game.question_id = None
-                    await session.execute(delete(PlayerModel).where(PlayerModel.id == player.id))
+                    new_index = await self.get_next_index(game.id, current_idx, session=session)
+
+                    await session.delete(player)
                     await session.flush()
                     action_note = f"🚫 <b>{user.user_name}</b> удален из игры за инактив!"
                 else:
+                    new_index = await self.get_next_index(game.id, current_idx, session=session)
                     action_note = f"⏰ <b>{user.user_name}</b> пропустил ход (1/2)."
             else:
-                action_note = "⏰ Игрок не найден, ход передается следующему."
+                new_index = await self.get_next_index(game.id, current_idx, session=session)
+                action_note = "⏰ Ход передан (игрок не найден)."
 
-            remaining_players_count = await self.count_players_in_room(game.id, session=session)
+            remaining_count = await self.count_players_in_room(game.id, session=session)
 
-            if remaining_players_count < 2:
+            if remaining_count < 2:
                 game.status = "finished"
                 game.question_id = None
                 await session.execute(delete(PlayerModel).where(PlayerModel.game_id == game.id))
 
                 results.append({
-                    "error": "timeout",
                     "chat_id": game.chat_id,
                     "message": f"{action_note}\n\n⚠️ Игра завершена: мало участников.",
-                    "current_mask": current_mask,
                     "is_finished": True
                 })
                 continue
 
-            new_index = await self.get_next_index(game.id, game.current_player_index, session=session)
             game.current_player_index = new_index
-            game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            game.last_action_at = now
             game.step_status = "spinning"
 
             next_p = await self.get_player_info_by_index(game.id, new_index, session=session)
 
             results.append({
-                "error": "timeout",
                 "chat_id": game.chat_id,
                 "message": f"{action_note}\n\n🌟 Ход переходит к <b>{next_p['name']}</b>.",
-                "current_mask": current_mask,
+                "current_mask": game.current_mask,
                 "is_finished": False
             })
 
@@ -409,7 +409,7 @@ class GameAccessor:
         player = row.PlayerModel
         user = row.UserModel
 
-        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        game.last_action_at = datetime.now()
         player.missed_turns = 0
 
         next_player = {"id": user.id, "name": user.user_name}
@@ -483,7 +483,7 @@ class GameAccessor:
         player = row.PlayerModel
         user = row.UserModel
 
-        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        game.last_action_at = datetime.now()
         player.missed_turns = 0
 
         if not letter or len(letter.strip()) != 1:
@@ -557,7 +557,7 @@ class GameAccessor:
         player = row.PlayerModel
         user = row.UserModel
 
-        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        game.last_action_at = datetime.now()
         player.missed_turns = 0
 
         letter_index = letter_index - 1
@@ -622,7 +622,7 @@ class GameAccessor:
                     "current_mask": game.current_mask}
 
         game.step_status = "guessing_word"
-        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        game.last_action_at = datetime.now()
 
         await session.commit()
         return {"success": True}
@@ -642,7 +642,7 @@ class GameAccessor:
                     "current_player": user.user_name,
                     "current_mask": game.current_mask}
 
-        game.last_action_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        game.last_action_at = datetime.now()
         player.missed_turns = 0
 
         question = await self.get_question_by_question_id(question_id=game.question_id, session=session)

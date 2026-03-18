@@ -31,7 +31,7 @@ class GameModel(Base):
     status = Column(String, default="waiting", nullable=False, index=True)
     step_status = Column(String, default='spinning')
 
-    last_action_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    last_action_at = Column(DateTime, default=func.now())
 
 class PlayerModel(Base):
     __tablename__ = "players"

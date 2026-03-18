@@ -258,6 +258,16 @@
             }
 
         loadContent();
+
+        function addToGroup() {
+            // Замени 'YOUR_BOT_USERNAME' на реальный username твоего бота без собаки
+            const botUsername = 'PoleChudesKTS_Bot';
+            const url = `https://t.me/${botUsername}?startgroup=choose`;
+
+            // Используем метод Telegram WebApp для открытия ссылок
+            tg.openTelegramLink(url);
+        }
+
     </script>
 </body>
 </html>
