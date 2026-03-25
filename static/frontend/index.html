@@ -2,206 +2,272 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Поле Чудес - Mini App</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <title>Поле Чудес</title>
     <style>
+        :root {
+            --bg-color: var(--tg-theme-bg-color, #ffffff);
+            --text-color: var(--tg-theme-text-color, #000000);
+            --hint-color: var(--tg-theme-hint-color, #999999);
+            --link-color: var(--tg-theme-link-color, #248bed);
+            --button-color: var(--tg-theme-button-color, #248bed);
+            --button-text: var(--tg-theme-button-text-color, #ffffff);
+            --secondary-bg: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            --error-color: #e53935;
+            --warning-color: #ffa000;
+        }
+
         body {
-            background: #1c1c1c;
-            color: white;
-            text-align: center;
-            font-family: sans-serif;
+            color: var(--text-color);
+            background-color: var(--bg-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             margin: 0;
+            padding: 32px 20px;
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: center;
-            height: 100vh;
-            overflow: hidden;
+            min-height: 100vh;
+            box-sizing: border-box;
         }
-        .container { position: relative; width: 320px; margin: 20px auto; }
-        #wheel {
-            border-radius: 50%;
-            border: 8px solid #333;
-            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+
+        #app {
+            width: 100%;
+            max-width: 460px;
+            display: flex;
+            flex-direction: column;
+            gap: 24px; /* Увеличенный отступ между всеми блоками */
         }
-        .pointer {
-            position: absolute;
-            top: -20px;
-            left: 50%;
-            transform: translateX(-50%);
-            font-size: 45px;
-            z-index: 10;
-            color: #FFD700;
-            text-shadow: 0 2px 10px rgba(0,0,0,0.5);
+
+        .fade-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        h1 { font-size: 32px; text-align: center; margin: 0 0 8px; font-weight: 800; }
+        h2 { font-size: 20px; margin: 0 0 16px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+
+        .stat-card {
+            background-color: var(--secondary-bg);
+            border-radius: 24px;
+            padding: 28px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.04);
+            margin-bottom: 8px; /* Дополнительный отступ снизу */
         }
-        button {
-            margin-top: 30px;
-            padding: 15px 50px;
-            font-size: 20px;
-            border-radius: 30px;
+
+        .feature-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .sector-badge {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 18px;
+            background: rgba(127, 127, 127, 0.05);
+            border-radius: 20px;
+            border: 1px solid rgba(127, 127, 127, 0.1);
+        }
+
+        .sector-name { font-weight: 800; font-size: 14px; text-transform: uppercase; }
+        .sector-desc { font-size: 12px; line-height: 1.5; opacity: 0.8; }
+
+        /* Обновленная карточка с красным фейдом */
+        .alert-card {
+            border-left: 8px solid var(--error-color);
+            padding-left: 24px;
+            background: linear-gradient(90deg, rgba(229, 57, 53, 0.15) 0%, var(--secondary-bg) 50%);
+        }
+
+        .alert-card h2 {
+            color: var(--error-color);
+        }
+
+        .blue-card {
+            background: var(--link-color);
+            color: white;
+        }
+        .blue-card h2 { color: white; }
+
+        .btn-main {
+            display: block;
+            width: 100%;
+            padding: 20px;
+            background-color: var(--button-color);
+            color: var(--button-text);
             border: none;
-            background: #FFD700;
-            color: #000;
+            border-radius: 20px;
+            font-size: 18px;
+            font-weight: 700;
             cursor: pointer;
-            font-weight: bold;
-            box-shadow: 0 4px 15px rgba(255, 215, 0, 0.3);
-            transition: 0.2s;
+            box-shadow: 0 8px 20px rgba(36, 139, 237, 0.3);
+            margin-top: 12px;
         }
-        button:disabled { background: #555; color: #888; cursor: not-allowed; }
+
+        .footer { text-align: center; font-size: 12px; opacity: 0.5; margin-top: 40px; padding-bottom: 30px; }
+
+        .list-item { margin-bottom: 16px; display: flex; gap: 12px; align-items: flex-start; font-size: 15px; }
+        .step-num { min-width: 26px; height: 26px; background: var(--link-color); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 13px; }
     </style>
 </head>
 <body>
-    <h1>🎡 Поле Чудес</h1>
-    <div class="container">
-        <div class="pointer">▼</div>
-        <canvas id="wheel" width="300" height="300"></canvas>
+    <div id="app">
+        <div style="text-align:center; margin-top:50px;">🎰 Загрузка...</div>
     </div>
-    <button id="spinBtn">КРУТИТЬ!</button>
 
     <script>
         const tg = window.Telegram.WebApp;
+        tg.ready();
         tg.expand();
 
-        const canvas = document.getElementById('wheel');
-        const ctx = canvas.getContext('2d');
-        const spinBtn = document.getElementById('spinBtn');
-
-        const sectors = [
-            { label: "100", color: "#00FF00" },
-            { label: "200", color: "#FF00FF" },
-            { label: "ПРИЗ", color: "#000000" },
-            { label: "500", color: "#00FF00" },
-            { label: "0", color: "#FF00FF" },
-            { label: "+", color: "#000000" },
-            { label: "400", color: "#00FF00" },
-            { label: "1000", color: "#FF00FF" },
-            { label: "ОГУРЕЦ", color: "#000000" },
-            { label: "300", color: "#00FF00" },
-            { label: "ШАНС", color: "#FF00FF" },
-            { label: "БАНКРОТ", color: "#000000" }
-        ];
-
-        let currentAngle = 0;
-
-        // --- ФУНКЦИЯ ОТРИСОВКИ ---
-        function drawWheel() {
-            const arc = (2 * Math.PI) / sectors.length;
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-            // Смещение, чтобы центр 0-го сектора был под стрелкой
-            const startOffset = -Math.PI / 2 - (arc / 2);
-
-            sectors.forEach((s, i) => {
-                const angle = currentAngle + startOffset + (i * arc);
-
-                ctx.beginPath();
-                ctx.fillStyle = s.color;
-                ctx.moveTo(150, 150);
-                ctx.arc(150, 150, 145, angle, angle + arc);
-                ctx.lineTo(150, 150);
-                ctx.fill();
-                ctx.strokeStyle = "#ffffff44";
-                ctx.lineWidth = 2;
-                ctx.stroke();
-
-                ctx.save();
-                ctx.translate(150, 150);
-                ctx.rotate(angle + arc / 2);
-                ctx.textAlign = "right";
-                ctx.fillStyle = "white";
-                ctx.font = "bold 16px Arial";
-                ctx.fillText(s.label, 130, 6);
-                ctx.restore();
-            });
-        }
-
-        // --- 1. ПЕРВИЧНЫЙ ВЫЗОВ (Чтобы колесо появилось сразу) ---
-        drawWheel();
-
-        // --- 2. ОБРАБОТЧИК КНОПКИ ---
-        spinBtn.addEventListener('click', async () => {
-            spinBtn.disabled = true;
+        async function loadContent() {
+            const container = document.getElementById('app');
             try {
-                const response = await fetch('/api/spin', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ user_id: tg.initDataUnsafe.user?.id || 0 })
-                });
-
-                const result = await response.json();
-                // Запускаем анимацию, передавая индекс из бэкенда
-                animate(result.win_index, result.value);
+                const response = await fetch(`/api/miniapp_data?initData=${encodeURIComponent(tg.initData)}`);
+                const data = await response.json();
+                if (data.type === 'group') renderGroupStats(container, data);
+                else renderPrivateInfo(container);
             } catch (e) {
-                console.error(e);
-                alert("Ошибка связи с сервером");
-                spinBtn.disabled = false;
+                renderPrivateInfo(container); // Фоллбек на инфо, если API пока не доступен
             }
-        });
-
-        // --- 3. ФУНКЦИЯ АНИМАЦИИ ---
-        function animate(winIndex, winValue) {
-            const sectorArc = (2 * Math.PI) / sectors.length;
-            const duration = 5000;
-            const startAngle = currentAngle;
-            const extraRotations = 10 * Math.PI * 2;
-
-            // Расчет целевого угла, чтобы сектор winIndex оказался под стрелкой
-            const targetRotation = (sectors.length - winIndex) * sectorArc;
-            const finalAngle = startAngle + extraRotations + targetRotation - (currentAngle % (Math.PI * 2));
-
-            let start = null;
-            let lastSectorIndex = -1; // Переменная для отслеживания текущего сектора
-
-            function step(timestamp) {
-                if (!start) start = timestamp;
-                const progress = Math.min((timestamp - start) / duration, 1);
-
-                // Плавная остановка (Ease Out Quart)
-                const easeOut = 1 - Math.pow(1 - progress, 4);
-                currentAngle = startAngle + (easeOut * (finalAngle - startAngle));
-
-                drawWheel();
-
-                // --- ЛОГИКА ТРЕЩОТКИ (Haptic) ---
-                // Вычисляем, какой сектор сейчас под стрелкой (верхняя точка)
-                // Мы берем текущий угол, нормализуем его и смотрим смещение
-                const normalizedAngle = (currentAngle % (Math.PI * 2) + (Math.PI * 2)) % (Math.PI * 2);
-                const currentSectorIndex = Math.floor(
-                    ((Math.PI * 2 - normalizedAngle) / sectorArc) % sectors.length
-                );
-
-                // Если индекс изменился — бьем током!
-                if (currentSectorIndex !== lastSectorIndex) {
-                    if (tg.HapticFeedback) {
-                        // Используем 'light' или 'impact' для короткого щелчка
-                        tg.HapticFeedback.impactOccurred('light');
-                    }
-                    lastSectorIndex = currentSectorIndex;
-                }
-                // --------------------------------
-
-                if (progress < 1) {
-                    requestAnimationFrame(step);
-                } else {
-                    spinBtn.disabled = false;
-                    currentAngle = finalAngle % (Math.PI * 2);
-                    drawWheel();
-
-                    if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-
-                    // Задержка в 300мс, чтобы UI Telegram успел среагировать
-                    setTimeout(() => {
-                        tg.showPopup({
-                            title: '🎉 Результат',
-                            message: `Сектор: ${winValue}`,
-                            buttons: [{type: 'ok'}]
-                        });
-                    }, 300);
-                }
-            }
-            requestAnimationFrame(step);
         }
+
+        function renderPrivateInfo(container) {
+            container.innerHTML = `
+                <div class="fade-in">
+                    <h1>🎡 Капитал-Шоу</h1>
+
+                    <div class="stat-card">
+                        <h2>🎯 Как начать играть?</h2>
+                        <div class="list-item">
+                            <div class="step-num">1</div>
+                            <span>Добавьте бота в <b>групповой чат</b></span>
+                        </div>
+                        <div class="list-item">
+                            <div class="step-num">2</div>
+                            <span>Напишите команду <b>/start</b></span>
+                        </div>
+                        <div class="list-item">
+                            <div class="step-num">3</div>
+                            <span>Наберите <b>3-х игроков</b> — и барабан закрутится!</span>
+                        </div>
+                    </div>
+
+                    <div class="stat-card">
+                        <h2>⚠️ Спец-секторы</h2>
+                        <div class="feature-grid">
+                            <div class="sector-badge">
+                                <span class="sector-name" style="color:var(--error-color)">💀 Банкрот</span>
+                                <span class="sector-desc">Ваши очки обнуляются и вы пропускаете ход...</span>
+                            </div>
+                            <div class="sector-badge">
+                                <span class="sector-name" style="color:var(--warning-color)">💸 Налог</span>
+                                <span class="sector-desc">Увы, пришло время платить налоги в банк!</span>
+                            </div>
+                            <div class="sector-badge">
+                                <span class="sector-name">🕵️ Стелс</span>
+                                <span class="sector-desc">Очки «убегают» мимо вас при угадывании.</span>
+                            </div>
+                            <div class="sector-badge">
+                                <span class="sector-name">⚒️ Коммунизм</span>
+                                <span class="sector-desc">Долой неравенство! Делим общий банк пополам.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="stat-card alert-card">
+                        <h2>📉 Инвест-ловушка</h2>
+                        <p style="font-size:14px; opacity:0.9; line-height:1.6;">
+                            Похоже, ставочка не залетела... С каждой угаданной буквой вы будете <b>терять 10% очков</b>. Эффект снимется только при повторном выпадении сектора!
+                        </p>
+                    </div>
+
+                    <div class="stat-card blue-card">
+                        <h2>🌀 Сдвиг и Должок</h2>
+                        <p style="font-size:14px; line-height:1.6; margin-bottom:12px;">
+                            <b>Сдвиг:</b> Ой! Теперь все очки перемешаны между игроками... Удачи!
+                        </p>
+                        <p style="font-size:14px; line-height:1.6; margin:0;">
+                            <b>Должок:</b> Угадай букву, иначе спишем сумму очков <b>всех игроков</b> сразу! 😊
+                        </p>
+                    </div>
+
+                    <div class="stat-card">
+                        <h2>📊 Статистика</h2>
+                        <p style="font-size:14px; opacity:0.8; line-height:1.6; margin:0;">
+                            Открывай это приложение внутри группы, чтобы увидеть текущий <b>ТОП-3</b> и количество сыгранных партий.
+                        </p>
+                    </div>
+
+                    <button class="btn-main" onclick="addToGroup()">🚀 ДОБАВИТЬ В ГРУППУ</button>
+
+                </div>
+            `;
+        }
+
+            function renderGroupStats(container, data) {
+                // Хелпер для создания "пьедестала" (минимум 3 записи)
+                const fillPodium = (arr, valKey) => {
+                    const p = [...(arr || [])];
+                    while (p.length < 3) p.push({ name: "???", [valKey]: "—" });
+                    return p;
+                };
+
+                const groupPodium = fillPodium(data.group_top, "wins");
+                const globalPodium = fillPodium(data.global_top, "score");
+                const medals = ["🥇", "🥈", "🥉"];
+
+                container.innerHTML = `
+                    <div class="fade-in">
+                        <h1>📊 Статистика</h1>
+
+                        <div class="stat-card" style="text-align:center; background: linear-gradient(135deg, var(--secondary-bg) 0%, rgba(36, 139, 237, 0.05) 100%);">
+                            <span style="opacity:0.6; font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:700;">Игр в этом чате</span>
+                            <div style="font-size:42px; font-weight:900; margin-top:4px; color: var(--link-color);">${data.total_games || 0}</div>
+                        </div>
+
+                        <div class="stat-card">
+                            <h2 style="font-size:18px;">👑 Лидеры группы <span style="font-size:12px; opacity:0.5; font-weight:400;">(победы)</span></h2>
+                            ${groupPodium.map((p, i) => `
+                                <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 0; ${i < 2 ? 'border-bottom:1px dotted rgba(127,127,127,0.2)' : ''}">
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <span>${medals[i]}</span>
+                                        <span style="font-weight:600; ${p.name === '???' ? 'opacity:0.3' : ''}">${p.name}</span>
+                                    </div>
+                                    <span style="font-weight:800; color:var(--button-color); ${p.name === '???' ? 'opacity:0.3' : ''}">${p.wins} 🏆</span>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <div class="stat-card">
+                            <h2 style="font-size:18px;">🌍 Мировой рейтинг <span style="font-size:12px; opacity:0.5; font-weight:400;">(очки)</span></h2>
+                            ${globalPodium.map((p, i) => `
+                                <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 0; ${i < 2 ? 'border-bottom:1px dotted rgba(127,127,127,0.2)' : ''}">
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <span>${medals[i]}</span>
+                                        <span style="font-weight:600; ${p.name === '???' ? 'opacity:0.3' : ''}">${p.name}</span>
+                                    </div>
+                                    <span style="font-weight:800; color:var(--warning-color); ${p.name === '???' ? 'opacity:0.3' : ''}">${p.score} 💰</span>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <button class="btn-main" onclick="tg.close()" style="margin-top:10px; opacity:0.8;">ВЕРНУТЬСЯ</button>
+                    </div>
+                `;
+            }
+
+        loadContent();
+
+        function addToGroup() {
+            // Замени 'YOUR_BOT_USERNAME' на реальный username твоего бота без собаки
+            const botUsername = 'PoleChudesKTS_Bot';
+            const url = `https://t.me/${botUsername}?startgroup=choose`;
+
+            // Используем метод Telegram WebApp для открытия ссылок
+            tg.openTelegramLink(url);
+        }
+
     </script>
 </body>
 </html>
